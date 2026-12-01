@@ -1,6 +1,7 @@
 // Unit tests for the advance-reservation rules (pure functions: no database, no network).
 //   npm run test:advance:unit
 const test = require('node:test');
+
 const assert = require('node:assert/strict');
 const R = require('../src/utils/bookingRules');
 

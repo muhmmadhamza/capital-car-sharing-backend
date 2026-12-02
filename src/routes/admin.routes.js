@@ -3,6 +3,10 @@ const c = require('../controllers/admin.controller');
 const { authenticate, authorize } = require('../middleware/auth');
 const validate = require('../middleware/validate');
 const rules = require('../validators');
+const settingsController = require('../controllers/adminSettings.controller');
+const { passwordChangeLimiter, uploadLimiter } = require('../middleware/rateLimit');
+const { singleImage, verifyImage, handleUploadError } = require('../middleware/upload');
+const { passwordChange } = require('../validators/settings');
 
 router.use(authenticate, authorize('admin'));
 
@@ -16,6 +20,16 @@ router.get('/reservations/:id', validate(rules.idParam()), c.reservation);
 router.patch('/reservations/:id/status', validate(rules.idParam()), validate(rules.adminStatusChange), c.setReservationStatus);
 
 router.use('/verifications', require('./adminVerification.routes'));
+
+// Settings. Everything here is admin-only (router.use above). Field validation lives in validators/settings.js.
+router.get('/settings', settingsController.get);
+router.patch('/settings', settingsController.update); // partial update: { general?, booking?, pricing?, notifications? }
+router.put('/settings', settingsController.update); // same handler; kept so either verb works
+router.post('/settings/logo', uploadLimiter, singleImage, handleUploadError, verifyImage('site'), settingsController.uploadLogo);
+router.delete('/settings/logo', settingsController.removeLogo);
+router.get('/settings/profile', settingsController.getProfile);
+router.patch('/settings/profile', settingsController.updateProfile);
+router.put('/settings/password', passwordChangeLimiter, validate((req) => passwordChange(req.body)), settingsController.changePassword);
 
 router.patch('/cars/:id/approve', validate(rules.idParam()), c.approveCar);
 router.patch('/cars/:id/reject', validate(rules.idParam()), c.rejectCar);

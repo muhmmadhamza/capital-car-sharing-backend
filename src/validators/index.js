@@ -1,6 +1,6 @@
 const v = require('../utils/validators');
 const { rangeProblem, today } = require('../services/availability.service');
-const bookingRules = require('../config/booking');
+const settings = require('../services/settings.service');
 const R = require('../utils/bookingRules');
 const { nowWall } = require('../utils/clock');
 const { ENUMS } = v;
@@ -109,7 +109,7 @@ const carSearch = (req) => {
     if (!R.BOOKING_TYPES.includes(q.bookingType)) e.push(`bookingType must be one of: ${R.BOOKING_TYPES.join(', ')}`);
     else if (q.bookingType === 'advance' && !e.length) {
       if (!pickupDate || !returnDate) e.push('Advance search needs both pickupDate and returnDate');
-      else e.push(...R.validateAdvanceSearch({ pickupDate, returnDate }, nowWall(), bookingRules));
+      else e.push(...R.validateAdvanceSearch({ pickupDate, returnDate }, nowWall(), settings.syncBookingRules())); // refreshed by settings.refresh on the route
     }
   }
   return e;

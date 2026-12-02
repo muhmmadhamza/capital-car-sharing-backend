@@ -22,14 +22,18 @@ const authenticate = asyncHandler(async (req, _res, next) => {
   }
 
   const { rows } = await query(
-    'SELECT id, name, email, phone, role, avatar, status, created_at, updated_at FROM users WHERE id = $1',
+    'SELECT id, name, email, phone, role, avatar, status, created_at, updated_at, password_changed_at FROM users WHERE id = $1',
     [payload.sub]
   );
-  const user = rows[0];
-  if (!user) throw unauthorized('User no longer exists');
+  const { passwordChangedAt, ...user } = rows[0] || {};
+  if (!rows[0]) throw unauthorized('User no longer exists');
   if (user.status !== 'active') throw forbidden('Your account is suspended');
+  // A password changed from Settings ends every session that was opened before it (JWT `iat` is in seconds).
+  if (passwordChangedAt && payload.iat < Math.floor(new Date(passwordChangedAt).getTime() / 1000)) {
+    throw unauthorized('Your password was changed. Please sign in again.');
+  }
 
-  req.user = user;
+  req.user = user; // never carries passwordChangedAt, so it cannot leak through /auth/me
   next();
 });
 

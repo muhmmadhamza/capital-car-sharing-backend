@@ -125,5 +125,73 @@ async function sendVerificationEmail({ to, name, kind, reason }) {
   }
 }
 
-module.exports = { sendPasswordResetEmail, sendVerificationEmail, buildResetLink, isConfigured };
+// ---------------------------------------------------------------------------------------------------------
+// Booking notices (customer and partner). Same rules as the emails above: resolves true only when the SMTP server
+// accepted the message, false (never throws) when email is not configured or sending fails, and only the booking
+// reference is logged, never names, addresses or amounts.
+const BOOKING_COPY = {
+  customer: {
+    received: { subject: (b) => `We received your booking ${b.reference}`, lead: 'Thank you. Your booking request has been sent to the car owner, who will confirm it shortly.' },
+    confirmed: { subject: (b) => `Your booking ${b.reference} is confirmed`, lead: 'Good news: the owner has confirmed your booking.' },
+    rejected: { subject: (b) => `Your booking ${b.reference} was not accepted`, lead: 'Unfortunately this booking was not accepted.' },
+    cancelled: { subject: (b) => `Your booking ${b.reference} was cancelled`, lead: 'This booking has been cancelled and the car is free again.' },
+    completed: { subject: (b) => `Your booking ${b.reference} is complete`, lead: 'Your rental is marked as completed. Thank you for choosing us.' },
+  },
+  partner: {
+    new_request: { subject: (b) => `New booking request ${b.reference}`, lead: 'A customer asked to book one of your cars. Please approve or reject the request.' },
+    cancelled: { subject: (b) => `Booking ${b.reference} was cancelled`, lead: 'This booking was cancelled and your car is available again for these dates.' },
+  },
+};
+
+const BOOKING_LINKS = { customer: '/customer/reservations', partner: '/partner/reservations' };
+
+/**
+ * booking = { id, reference, carName, pickupAt, returnAt, total, currency, reason }
+ * audience = 'customer' | 'partner'; kind = a key of BOOKING_COPY[audience].
+ */
+async function sendBookingEmail({ to, name, audience, kind, booking }) {
+  const copy = BOOKING_COPY[audience] && BOOKING_COPY[audience][kind];
+  if (!copy) return false;
+  if (!isConfigured()) {
+    console.warn(`Booking email (${audience}/${kind}) NOT sent: SMTP_HOST is not configured.`);
+    return false;
+  }
+  const subject = copy.subject(booking);
+  const link = `${config.frontendUrl}${BOOKING_LINKS[audience]}/${booking.id}`;
+  const total = `${booking.currency} ${Number(booking.total).toFixed(2)}`;
+  const lines = [
+    ['Booking', booking.reference],
+    ['Car', booking.carName],
+    ['Pickup', booking.pickupAt],
+    ['Return', booking.returnAt],
+    ['Total', total],
+  ];
+  const reasonText = booking.reason ? `\nReason: ${booking.reason}\n` : '';
+  const reasonHtml = booking.reason
+    ? `<p style="background:#F4F6FA;border-left:4px solid #C9A227;padding:10px 14px"><strong>Reason:</strong><br>${escapeHtml(booking.reason)}</p>`
+    : '';
+  try {
+    await getTransporter().sendMail({
+      from: config.smtp.from,
+      to,
+      subject,
+      text: `Hi ${name || 'there'},\n\n${copy.lead}\n\n${lines.map(([k, val]) => `${k}: ${val}`).join('\n')}\n${reasonText}\n${link}\n`,
+      html:
+        `<div style="font-family:Arial,Helvetica,sans-serif;max-width:480px;margin:auto;color:#0B1F3A">` +
+        `<h2 style="margin:0 0 16px">${escapeHtml(subject)}</h2>` +
+        `<p>Hi ${escapeHtml(name || 'there')},</p><p>${escapeHtml(copy.lead)}</p>` +
+        `<table style="border-collapse:collapse;margin:12px 0">${lines
+          .map(([k, val]) => `<tr><td style="padding:4px 16px 4px 0;color:#555">${escapeHtml(k)}</td><td style="padding:4px 0"><strong>${escapeHtml(val)}</strong></td></tr>`)
+          .join('')}</table>${reasonHtml}` +
+        `<p style="margin:24px 0"><a href="${escapeHtml(link)}" style="background:#0B1F3A;color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold">View booking</a></p>` +
+        `</div>`,
+    });
+    return true;
+  } catch (err) {
+    console.error(`Booking email (${audience}/${kind}) for ${booking.reference} failed:`, err.code || err.name);
+    return false;
+  }
+}
+
+module.exports = { sendPasswordResetEmail, sendVerificationEmail, sendBookingEmail, buildResetLink, isConfigured };
 

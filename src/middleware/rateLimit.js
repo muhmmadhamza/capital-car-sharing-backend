@@ -45,7 +45,11 @@ const bookingLimiter = make(
   perUser
 );
 
+// Changing the admin password asks for the current one, so it must not be guessable by a stolen session: per admin.
+const passwordChangeLimiter = make(15 * 60 * 1000, 10, 'Too many password change attempts, please try again later', perUser);
+
 module.exports = {
+  passwordChangeLimiter,
   apiLimiter,
   bookingLimiter,
   authLimiter,

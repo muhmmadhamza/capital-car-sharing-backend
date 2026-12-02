@@ -1,5 +1,6 @@
 const { query, withTransaction } = require('../database/pool');
-const rules = require('../config/booking');
+const settings = require('./settings.service');
+const notifications = require('./notification.service');
 const { unprocessable, notFound, conflict, forbidden } = require('../utils/errors');
 const R = require('../utils/bookingRules');
 const { nowWall } = require('../utils/clock');
@@ -30,7 +31,8 @@ const PARTNER_SELECT = `SELECT ${COLUMNS},
   ${FROM} JOIN users cu ON cu.id = r.customer_id`;
 const ADMIN_SELECT = `SELECT ${COLUMNS},
   cu.name AS customer_name, cu.email AS customer_email, cu.phone AS customer_phone, c.location AS car_location,
-  pu.name AS partner_name, pu.email AS partner_email, pu.phone AS partner_phone
+  pu.name AS partner_name, pu.email AS partner_email, pu.phone AS partner_phone,
+  r.commission_percent, r.commission_amount
   ${FROM} JOIN users cu ON cu.id = r.customer_id JOIN users pu ON pu.id = p.user_id`;
 
 const paging = ({ page, limit }) => {
@@ -98,6 +100,7 @@ async function historyOf(reservationId, { names }) {
 // Customer view of one booking: includes its history and whether the cancel button should be offered.
 async function detailForCustomer(customerId, id) {
   const r = await getForCustomer(customerId, id);
+  const rules = await settings.bookingRules();
   r.history = await historyOf(r.id, { names: false });
   r.canCancel = R.customerCanCancel({ status: r.status, pickupAt: R.wall(r.pickupDate, r.pickupTime) }, nowWall(), rules);
   return r;
@@ -209,7 +212,7 @@ async function statsForAdmin() {
 // but this runs again so the service is safe to call from anywhere.
 // `advance: true` is when the customer explicitly asked for an advance reservation: the pickup must then also be at
 // least rules.advanceMinHours away. Without it the window is checked exactly as before.
-function checkWindow(input, { advance = false } = {}) {
+function checkWindow(input, rules, { advance = false } = {}) {
   const window = {
     pickupDate: input.pickupDate, pickupTime: input.pickupTime,
     returnDate: input.returnDate, returnTime: input.returnTime,
@@ -242,7 +245,8 @@ async function loadBookableCar(q, carId, { lock }) {
  * Price and availability come only from the database.
  */
 async function quote(user, input) {
-  const w = checkWindow(input, { advance: input.bookingType === 'advance' });
+  const rules = await settings.bookingRules(); // the admin's current booking and pricing settings
+  const w = checkWindow(input, rules, { advance: input.bookingType === 'advance' });
   const car = await loadBookableCar(query, input.carId, { lock: false });
   await availability.assertRangeFree(query, car.id, w.pickupDate, w.returnDate); // 409 when not free
   const pricing = R.computePrice(car.dailyPrice, w.pickupAt, w.returnAt, rules);
@@ -283,7 +287,8 @@ const REFERENCE_ATTEMPTS = 5;
  * The reservations_no_overlap EXCLUDE constraint backs this up inside PostgreSQL itself.
  */
 async function create(user, input) {
-  const w = checkWindow(input, { advance: input.bookingType === 'advance' });
+  const rules = await settings.bookingRules(); // read once: the checks and the price below use the same values
+  const w = checkWindow(input, rules, { advance: input.bookingType === 'advance' });
   // Decided by the server from the pickup time; a client can only insist on 'advance' (checked above), never choose.
   const bookingType = R.bookingTypeFor(w.pickupAt, nowWall(), rules);
 
@@ -291,6 +296,8 @@ async function create(user, input) {
     const car = await loadBookableCar(q, input.carId, { lock: true });
     await availability.assertRangeFree(q, car.id, w.pickupDate, w.returnDate);
     const p = R.computePrice(car.dailyPrice, w.pickupAt, w.returnAt, rules);
+    // The platform's cut is recorded with the booking (it does not change what the customer pays).
+    const commission = R.computeCommission(p.subtotal, rules.platformCommissionPercent);
 
     for (let attempt = 1; ; attempt += 1) {
       await q('SAVEPOINT new_reservation');
@@ -298,11 +305,13 @@ async function create(user, input) {
         const { rows } = await q(
           `INSERT INTO reservations
              (customer_id, partner_id, car_id, pickup_location, pickup_date, pickup_time, return_date, return_time,
-              status, daily_price, rental_days, subtotal_amount, service_fee_amount, tax_amount, total_price, booking_type)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9, $10, $11, $12, $13, $14, $15)
+              status, daily_price, rental_days, subtotal_amount, service_fee_amount, tax_amount, total_price, booking_type,
+              commission_percent, commission_amount)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9, $10, $11, $12, $13, $14, $15, $16, $17)
            RETURNING id`,
           [user.id, car.partnerId, car.id, car.location, w.pickupDate, w.pickupTime, w.returnDate, w.returnTime,
-           p.dailyPrice, p.rentalDays, p.subtotal, p.serviceFee, p.tax, p.total, bookingType]
+           p.dailyPrice, p.rentalDays, p.subtotal, p.serviceFee, p.tax, p.total, bookingType,
+           commission.commissionPercent, commission.commissionAmount]
         );
         await q('RELEASE SAVEPOINT new_reservation');
         await q(
@@ -320,6 +329,7 @@ async function create(user, input) {
     }
   });
 
+  notifications.bookingCreated(id); // after COMMIT; never blocks or fails the booking
   return getForCustomer(user.id, id);
 }
 
@@ -337,6 +347,7 @@ async function create(user, input) {
  */
 async function changeStatus(actor, id, to, reason) {
   const text = typeof reason === 'string' && reason.trim() ? reason.trim() : null;
+  const rules = await settings.bookingRules();
   await withTransaction(async (q) => {
     const scope = { customer: ['r.customer_id', actor.id], partner: ['r.partner_id', actor.partnerId] }[actor.role];
     if (actor.role !== 'admin' && !(scope && scope[1])) throw notFound('Reservation not found');
@@ -366,6 +377,7 @@ async function changeStatus(actor, id, to, reason) {
       [id, current.status, to, actor.id, actor.role, text]
     );
   });
+  notifications.bookingStatusChanged(id, to, actor.role); // after COMMIT; never blocks or fails the change
   if (actor.role === 'customer') return detailForCustomer(actor.id, id);
   return actor.role === 'partner' ? getForPartner(actor.partnerId, id) : getForAdmin(id);
 }

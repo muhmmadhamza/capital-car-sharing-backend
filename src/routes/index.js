@@ -16,6 +16,7 @@ router.use('/customers', require('./customer.routes'));
 router.use('/customer/verification', require('./customerVerification.routes'));
 router.use('/partners', require('./partner.routes'));
 router.use('/cars', require('./car.routes'));
+router.use('/settings', require('./settings.routes'));
 router.use('/admin', require('./admin.routes'));
 
 module.exports = router;

@@ -132,6 +132,15 @@ function computePrice(dailyPrice, pickupAt, returnAt, rules) {
   };
 }
 
+/**
+ * The platform's commission on a booking: `percent` of the rental subtotal (not of fees or tax), in exact cents.
+ * It is recorded on the reservation for reporting and is NOT added to what the customer pays.
+ */
+function computeCommission(subtotal, percent) {
+  const pct = Number(percent) || 0;
+  return { commissionPercent: pct, commissionAmount: fromCents(percentOf(toCents(subtotal), pct)) };
+}
+
 // ------------------------------------------------------------------------------------------ status workflow
 // from -> to -> the roles allowed to make that change. Anything not listed is an invalid transition.
 const TRANSITIONS = {
@@ -189,4 +198,4 @@ const BLOCKED_MESSAGES = {
 const bookingBlockedMessage = (status) =>
   BLOCKED_MESSAGES[status] || 'Your identity must be verified and approved before you can book.';
 
-module.exports = { BOOKING_TYPES, addHours, leadHours, bookingTypeFor, validateAdvanceWindow, validateAdvanceSearch, TRANSITIONS, STATUSES, HOLDING, REASON_MAX, checkTransition, customerCanCancel, bookingBlockedMessage, isDateString, isTimeString, wall, addDays, rentalDays, validateWindow, computePrice };
+module.exports = { BOOKING_TYPES, addHours, leadHours, bookingTypeFor, validateAdvanceWindow, validateAdvanceSearch, TRANSITIONS, STATUSES, HOLDING, REASON_MAX, checkTransition, customerCanCancel, bookingBlockedMessage, isDateString, isTimeString, wall, addDays, rentalDays, validateWindow, computePrice, computeCommission };

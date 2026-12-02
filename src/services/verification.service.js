@@ -4,6 +4,7 @@ const { getPolicy } = require('../config/verification');
 const store = require('./storage/privateStore');
 const { encrypt, decrypt } = require('../utils/fieldCrypto');
 const { sendVerificationEmail } = require('./email.service');
+const notificationService = require('./notification.service');
 const { notFound, conflict, unprocessable } = require('../utils/errors');
 
 // Status vocabulary. 'not_submitted' is virtual: it is what a customer without a record has.
@@ -43,8 +44,10 @@ const removeKeys = (keys) => Promise.all(keys.map((k) => store.remove(k)));
 
 // Sends the email after the database change is committed. Never throws, never blocks the response, and records
 // honestly whether the SMTP server accepted it (it does not prove the customer's inbox received it).
+// The admin can switch these emails off in Settings > Notifications; then nothing is sent and customer_notified stays false.
 function notify({ to, name, kind, reason, eventId }) {
-  sendVerificationEmail({ to, name, kind, reason })
+  notificationService.verificationEmailsEnabled()
+    .then((enabled) => (enabled ? sendVerificationEmail({ to, name, kind, reason }) : false))
     .then((ok) => query('UPDATE verification_events SET customer_notified = $2 WHERE id = $1', [eventId, ok]))
     .catch(() => undefined);
 }

@@ -22,7 +22,9 @@
     "test:reservations": "node scripts/test-reservations.js",
     "test:workflow": "node scripts/test-booking-workflow.js",
     "test:advance:unit": "node --test scripts/advance.unit.test.js",
-    "test:advance": "node scripts/test-advance-reservations.js"
+    "test:advance": "node scripts/test-advance-reservations.js",
+    "test:settings:unit": "node --test scripts/settings.unit.test.js",
+    "test:settings": "node scripts/test-settings.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

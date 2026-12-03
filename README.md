@@ -1,48 +1,115 @@
-# Capital Car Sharing — API
+# Capital Car Sharing - Backend
 
-Node.js / Express / PostgreSQL backend for Capital Car Sharing (customers, partners and admins).
+Node.js / Express API with PostgreSQL.
 
 ## Setup
+1. `npm install`
+2. Copy `.env.example` to `.env` and set your own values (database, `JWT_SECRET`, `CORS_ORIGIN`, `VERIFICATION_ENCRYPTION_KEY`).
+3. `npm run db:create` then `npm run migrate`
+4. `npm run dev` (development) or `npm start`
 
-```bash
-npm install
-cp .env.example .env        # then fill in the values (never commit .env)
-npm run db:create           # first time only: creates the database
-npm run migrate             # applies every migration in src/database/migrations (001 … 008)
-npm run seed                # optional: demo/admin data
-npm run dev                 # or: npm start
-```
+`npm run seed` / `npm run db:setup` create demo accounts with a known password. Never run them on a production database.
+Back up the database and run `npm run migrate` before deploying new code (see SETTINGS.md).
 
-**Always run `npm run migrate` before starting a new version of the code.** Migration 008 adds `users.password_changed_at`,
-which the authentication middleware reads on every request.
+## Migrations (src/database/migrations)
+001_init, 002_password_reset_tokens, 003_customer_verification, 004_reservation_booking,
+005_booking_status_workflow, 006_advance_reservations, 007_availability_block_reason, 008_platform_settings
 
-## Configuration
-
-All settings are environment variables; `.env.example` lists each one with a comment. The ones the Admin Settings
-module cares about:
-
-| Variable | Why |
-|---|---|
-| `PUBLIC_BASE_URL` | Public address of this API. The uploaded logo's URL is built from it. |
-| `UPLOAD_DIR`, `UPLOAD_MAX_FILE_SIZE_MB` | Where logos and car photos are stored and how large they may be. |
-| `CORS_ORIGIN` | The web app's address (comma separated for several). |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Outgoing email. **Without `SMTP_HOST` no email is sent**, whatever the notification switches say; the admin sees a warning in Settings. |
-| `BOOKING_*`, `SERVICE_FEE_PERCENT`, `TAX_PERCENT` | Only used to create the first settings row and as a fallback before migration 008 exists. After an admin saves settings, the database is the source of truth. |
-
-## Admin Settings
-
-See [SETTINGS.md](SETTINGS.md) for the endpoints, fields and rules. In short: one `platform_settings` row, managed through
-`/api/admin/settings` (general, booking, pricing, notifications), `/api/admin/settings/logo`,
-`/api/admin/settings/profile` and `/api/admin/settings/password`; a safe public subset is at `/api/settings/public`.
+## Admin approval: what exists and what does not
+- Cars: new cars are `pending`; admin can approve, reject or suspend. Only approved, active cars of active partners are public or bookable.
+- Partners: statuses `pending`, `active`, `suspended`. Admin can activate or suspend.
+- Not implemented: new partners start as `active`; no partner reject, partner/car documents, car registration number,
+  rejection reason or approval history; pending partners are not restricted; car approval transitions are not validated;
+  editing an approved car does not return it to review.
 
 ## Tests
+Unit: `npm run test:availability:unit`, `test:reservations:unit`, `test:advance:unit`, `test:settings:unit`,
+`test:verification:unit`, `test:availability:service`, and `node --test scripts/storage.unit.test.js`.
+Integration scripts need a test database; some also need the API running. Never point them at production.
 
-| Command | Needs |
-|---|---|
-| `npm run test:settings:unit` | nothing (pure logic) |
-| `npm run test:verification:unit`, `test:availability:unit`, `test:availability:service`, `test:reservations:unit`, `test:advance:unit` | nothing (pure logic) |
-| `npm run test:settings`, `test:reservations`, `test:workflow`, `test:advance`, `test:availability`, `test:availability:manage`, `test:verification`, `test:upload` | a migrated PostgreSQL database and the API configured in `.env` |
+Known out-of-date tests:
+- `storage.unit.test.js`: one test fails because `cloudinary` is still listed in package.json.
+- `test-reservations.js`: a parameter needs a `::varchar` cast.
+- `test-settings.js`: uses a lead time above the 720 hour limit.
+- `test-availability.js`: inserts bookings without newer required columns and ignores the `blockedDetails` field.
+- `test-verification.js`: expects the wrong last four digits of its test document number.
 
 ## Other documents
+BOOKING.md, ADVANCE.md, AVAILABILITY.md, SETTINGS.md, UPLOADS.md, VERIFICATION.md
 
-[BOOKING.md](BOOKING.md) · [ADVANCE.md](ADVANCE.md) · [AVAILABILITY.md](AVAILABILITY.md) · [UPLOADS.md](UPLOADS.md) · [VERIFICATION.md](VERIFICATION.md) · [SETTINGS.md](SETTINGS.md)
+## API endpoints
+| Method | Path |
+|---|---|
+| GET | `/api/health` |
+| POST | `/api/auth/register` |
+| POST | `/api/auth/login` |
+| POST | `/api/auth/customer/register` |
+| POST | `/api/auth/customer/login` |
+| POST | `/api/auth/partner/register` |
+| POST | `/api/auth/partner/login` |
+| POST | `/api/auth/admin/login` |
+| POST | `/api/auth/customer/forgot-password` |
+| POST | `/api/auth/customer/reset-password` |
+| POST | `/api/auth/partner/forgot-password` |
+| POST | `/api/auth/partner/reset-password` |
+| POST | `/api/auth/admin/forgot-password` |
+| POST | `/api/auth/admin/reset-password` |
+| GET | `/api/auth/me` |
+| POST | `/api/auth/logout` |
+| GET | `/api/customers/me` |
+| PUT | `/api/customers/me` |
+| GET | `/api/customers/me/reservations` |
+| POST | `/api/customers/me/reservations/quote` |
+| POST | `/api/customers/me/reservations` |
+| GET | `/api/customers/me/reservations/:id` |
+| POST | `/api/customers/me/reservations/:id/cancel` |
+| GET | `/api/customer/verification` |
+| POST | `/api/customer/verification` |
+| PATCH | `/api/customer/verification` |
+| GET | `/api/customer/verification/documents/:side` |
+| GET | `/api/partners/me` |
+| PUT | `/api/partners/me` |
+| GET | `/api/partners/me/cars` |
+| POST | `/api/partners/me/cars` |
+| GET | `/api/partners/me/cars/:id` |
+| PUT | `/api/partners/me/cars/:id` |
+| DELETE | `/api/partners/me/cars/:id` |
+| GET | `/api/partners/me/cars/:id/availability` |
+| PUT | `/api/partners/me/cars/:id/availability` |
+| GET | `/api/partners/me/reservations` |
+| GET | `/api/partners/me/reservations/stats` |
+| GET | `/api/partners/me/reservations/:id` |
+| PATCH | `/api/partners/me/reservations/:id/approve` |
+| PATCH | `/api/partners/me/reservations/:id/reject` |
+| PATCH | `/api/partners/me/reservations/:id/complete` |
+| POST | `/api/partners/me/cars/:id/images` |
+| POST | `/api/partners/me/car-images` |
+| GET | `/api/cars` |
+| GET | `/api/cars/:id` |
+| GET | `/api/cars/:id/availability` |
+| GET | `/api/settings/public` |
+| GET | `/api/admin/dashboard` |
+| GET | `/api/admin/customers` |
+| GET | `/api/admin/partners` |
+| GET | `/api/admin/cars` |
+| GET | `/api/admin/reservations` |
+| GET | `/api/admin/reservations/stats` |
+| GET | `/api/admin/reservations/:id` |
+| PATCH | `/api/admin/reservations/:id/status` |
+| GET | `/api/admin/verifications` |
+| GET | `/api/admin/verifications/:id` |
+| GET | `/api/admin/verifications/:id/documents/:side` |
+| PATCH | `/api/admin/verifications/:id/status` |
+| GET | `/api/admin/settings` |
+| PATCH | `/api/admin/settings` |
+| PUT | `/api/admin/settings` |
+| POST | `/api/admin/settings/logo` |
+| DELETE | `/api/admin/settings/logo` |
+| GET | `/api/admin/settings/profile` |
+| PATCH | `/api/admin/settings/profile` |
+| PUT | `/api/admin/settings/password` |
+| PATCH | `/api/admin/cars/:id/approve` |
+| PATCH | `/api/admin/cars/:id/reject` |
+| PATCH | `/api/admin/cars/:id/suspend` |
+| PATCH | `/api/admin/partners/:id/suspend` |
+| PATCH | `/api/admin/partners/:id/activate` |

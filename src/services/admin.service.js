@@ -41,21 +41,11 @@ async function dashboard() {
   return { stats: rows[0], recentReservations: recent, pendingCars: pending };
 }
 
+// The customer list moved to adminCustomer.service.js (search, verification filter, profile, status changes).
+// Kept so existing callers keep working; it returns the same { customers, meta }.
 async function listCustomers(opts) {
-  const { pg, lim, offset } = paging(opts);
-  const params = [];
-  let where = `u.role = 'customer'`;
-  if (opts.status) { params.push(opts.status); where += ` AND u.status = $${params.length}`; }
-  if (opts.search) { params.push(`%${opts.search}%`); where += ` AND (u.name ILIKE $${params.length} OR u.email ILIKE $${params.length})`; }
-
-  const total = (await query(`SELECT COUNT(*) AS total FROM users u WHERE ${where}`, params)).rows[0].total;
-  const { rows } = await query(
-    `SELECT u.id, u.name, u.email, u.phone, u.avatar, u.status, u.created_at, u.updated_at,
-            (SELECT COUNT(*) FROM reservations r WHERE r.customer_id = u.id) AS reservations_count
-     FROM users u WHERE ${where} ORDER BY u.created_at DESC, u.id DESC LIMIT ${lim} OFFSET ${offset}`,
-    params
-  );
-  return { customers: rows, meta: meta(pg, lim, total) };
+  const { customers, meta: pageMeta } = await require('./adminCustomer.service').list(opts);
+  return { customers, meta: pageMeta };
 }
 
 async function listPartners(opts) {

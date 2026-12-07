@@ -24,7 +24,9 @@
     "test:advance:unit": "node --test scripts/advance.unit.test.js",
     "test:advance": "node scripts/test-advance-reservations.js",
     "test:settings:unit": "node --test scripts/settings.unit.test.js",
-    "test:settings": "node scripts/test-settings.js"
+    "test:settings": "node scripts/test-settings.js",
+    "test:admin-customers:unit": "node --test scripts/adminCustomers.unit.test.js",
+    "test:admin-customers": "node scripts/test-admin-customers.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

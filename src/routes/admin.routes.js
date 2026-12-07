@@ -11,7 +11,7 @@ const { passwordChange } = require('../validators/settings');
 router.use(authenticate, authorize('admin'));
 
 router.get('/dashboard', c.dashboard);
-router.get('/customers', c.customers);
+router.use('/customers', require('./adminCustomer.routes')); // list, profile, booking history, suspend / activate / reactivate
 router.get('/partners', c.partners);
 router.get('/cars', c.cars);
 router.get('/reservations', c.reservations);

@@ -6,11 +6,6 @@ const reservationService = require('../services/reservation.service');
 
 exports.dashboard = asyncHandler(async (_req, res) => success(res, await adminService.dashboard()));
 
-exports.customers = asyncHandler(async (req, res) => {
-  const { customers, meta } = await adminService.listCustomers(req.query);
-  success(res, { customers }, 200, meta);
-});
-
 exports.partners = asyncHandler(async (req, res) => {
   const { partners, meta } = await adminService.listPartners(req.query);
   success(res, { partners }, 200, meta);

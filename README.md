@@ -13,18 +13,20 @@ Back up the database and run `npm run migrate` before deploying new code (see SE
 
 ## Migrations (src/database/migrations)
 001_init, 002_password_reset_tokens, 003_customer_verification, 004_reservation_booking,
-005_booking_status_workflow, 006_advance_reservations, 007_availability_block_reason, 008_platform_settings
+005_booking_status_workflow, 006_advance_reservations, 007_availability_block_reason, 008_platform_settings, 009_customer_status_history
 
 ## Admin approval: what exists and what does not
 - Cars: new cars are `pending`; admin can approve, reject or suspend. Only approved, active cars of active partners are public or bookable.
 - Partners: statuses `pending`, `active`, `suspended`. Admin can activate or suspend.
+- Customers: statuses `active`, `suspended`. Admin can suspend (a written reason is required), activate or reactivate. Every change is recorded in `customer_status_history`. See CUSTOMERS.md.
 - Not implemented: new partners start as `active`; no partner reject, partner/car documents, car registration number,
   rejection reason or approval history; pending partners are not restricted; car approval transitions are not validated;
   editing an approved car does not return it to review.
 
 ## Tests
 Unit: `npm run test:availability:unit`, `test:reservations:unit`, `test:advance:unit`, `test:settings:unit`,
-`test:verification:unit`, `test:availability:service`, and `node --test scripts/storage.unit.test.js`.
+`test:verification:unit`, `test:admin-customers:unit`, `test:availability:service`, and `node --test scripts/storage.unit.test.js`.
+Admin customers (needs the database, not the API): `npm run test:admin-customers`.
 Integration scripts need a test database; some also need the API running. Never point them at production.
 
 Known out-of-date tests:
@@ -35,7 +37,7 @@ Known out-of-date tests:
 - `test-verification.js`: expects the wrong last four digits of its test document number.
 
 ## Other documents
-BOOKING.md, ADVANCE.md, AVAILABILITY.md, SETTINGS.md, UPLOADS.md, VERIFICATION.md
+BOOKING.md, ADVANCE.md, AVAILABILITY.md, SETTINGS.md, UPLOADS.md, VERIFICATION.md, CUSTOMERS.md
 
 ## API endpoints
 | Method | Path |
@@ -90,6 +92,11 @@ BOOKING.md, ADVANCE.md, AVAILABILITY.md, SETTINGS.md, UPLOADS.md, VERIFICATION.m
 | GET | `/api/settings/public` |
 | GET | `/api/admin/dashboard` |
 | GET | `/api/admin/customers` |
+| GET | `/api/admin/customers/:id` |
+| GET | `/api/admin/customers/:id/reservations` |
+| PATCH | `/api/admin/customers/:id/suspend` |
+| PATCH | `/api/admin/customers/:id/activate` |
+| PATCH | `/api/admin/customers/:id/reactivate` |
 | GET | `/api/admin/partners` |
 | GET | `/api/admin/cars` |
 | GET | `/api/admin/reservations` |

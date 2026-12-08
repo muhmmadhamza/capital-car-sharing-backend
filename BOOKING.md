@@ -56,3 +56,28 @@ npm run test:reservations:unit   # pure rules, no database
 npm run test:reservations        # Part 1 integration
 npm run test:workflow            # Part 2 integration
 ```
+
+## Admin bookings API (Admin Manage Bookings)
+
+Every route is under `/api/admin`, needs a signed-in **admin** (the guard is `router.use(authenticate, authorize('admin'))`), and answers in the usual format: `{ success, data, meta? }`, or `{ success: false, message, errors? }`. No database migration is needed: reasons, the admin id, the previous and the new status and the time are already stored in `reservation_status_history`.
+
+| Method and path | Purpose |
+|---|---|
+| `GET /reservations` | List. Query: `page`, `limit` (1-100), `status`, `search`, `customerId`, `carId`, `partnerId`, `bookingType` (standard / advance), `upcoming` (true / false). Newest first. `meta` = `{ page, limit, total, totalPages }`. |
+| `GET /reservations/stats` | Counts per status (and advance counts). |
+| `GET /reservations/:id` | Complete booking: dates, amounts, customer (name, email, phone, `customerVerificationStatus`), partner (company, name, email, phone, `partnerStatus`), car (make, model, year, type, seats, transmission, fuel, location, `carStatus`, `carApprovalStatus`), commission, the `payment` block and the full `history`. |
+| `GET /reservations/:id/history` | Status history, oldest first. Each entry: `fromStatus`, `toStatus`, `changedBy` (admin id), `changedByName`, `changedByRole`, `reason`, `createdAt`. |
+| `PATCH /reservations/:id/approve` | pending -> confirmed. Body `{ reason? }`. |
+| `PATCH /reservations/:id/reject` | pending -> rejected. Body `{ reason }` (3-500 characters, required). |
+| `PATCH /reservations/:id/cancel` | pending or confirmed -> cancelled. Body `{ reason }` (3-500 characters, required). |
+| `PATCH /reservations/:id/status` | Same engine with a free target: `{ status: confirmed / completed / cancelled / rejected, reason? }`. `pending` is not a valid target. |
+
+**Search** (`search=`) matches, case-insensitively: the booking id (`42` or `#42`), the booking reference, customer name and email, car (make + model), partner company and partner name, and the pickup location. `%` and `_` are taken literally.
+
+**Payment block.** There is no payments table yet, so `payment` is display-only: `{ status: "not_connected", method: null, currency, message, amounts: { dailyPrice, rentalDays, subtotal, serviceFee, tax, total, commissionPercent, commissionAmount }, records: [] }`. A future payments module fills `records`. Nothing here charges, refunds or pays out.
+
+**Status changes.** `approve`, `reject`, `cancel` and `status` all end in `reservationService.changeStatus()`: one transaction that locks the booking row, checks the transition and the reason, updates the status, releases the car's availability when the booking is cancelled or rejected, and writes the history row (admin id from the session, never from the body). Invalid steps answer 409 (for example approving a cancelled booking, or approving after the pickup time), a missing reason answers 422, an unknown booking 404, a non-admin 403, no or a bad token 401.
+
+**Hook for a future notification module.** After a change commits, `services/bookingEvents.js` emits `booking.status_changed` (`{ reservationId, from, to, actor: { id, role }, reason, at }`) and, after a booking is made, `booking.created`. Nothing subscribes yet. A listener that fails is logged and can neither fail a booking change nor stop other listeners. The existing email calls in `notification.service.js` are unchanged.
+
+Tests: `npm run test:admin-bookings:unit` (no database) and `npm run test:admin-bookings` (migrated PostgreSQL database; creates and removes its own `ab-test-*` rows).

@@ -35,6 +35,21 @@ exports.setReservationStatus = asyncHandler(async (req, res) => {
   success(res, { reservation: await reservationService.changeStatus(actor, Number(req.params.id), req.body.status, req.body.reason) });
 });
 
+// Approve / reject / cancel are thin entry points: each only fixes the target status. The admin id comes from the session,
+// and changeStatus() does the locking, rule check, update and history row in one transaction.
+const adminTransition = (to) =>
+  asyncHandler(async (req, res) => {
+    const actor = { id: req.user.id, role: 'admin' };
+    success(res, { reservation: await reservationService.changeStatus(actor, Number(req.params.id), to, (req.body || {}).reason) });
+  });
+exports.approveReservation = adminTransition('confirmed');
+exports.rejectReservation = adminTransition('rejected');
+exports.cancelReservation = adminTransition('cancelled');
+
+exports.reservationHistory = asyncHandler(async (req, res) => {
+  success(res, { history: await reservationService.historyForAdmin(Number(req.params.id)) });
+});
+
 const carAction = (status) =>
   asyncHandler(async (req, res) => {
     success(res, { car: await carService.setApprovalStatus(Number(req.params.id), status) });

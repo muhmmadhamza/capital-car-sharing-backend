@@ -26,7 +26,9 @@
     "test:settings:unit": "node --test scripts/settings.unit.test.js",
     "test:settings": "node scripts/test-settings.js",
     "test:admin-customers:unit": "node --test scripts/adminCustomers.unit.test.js",
-    "test:admin-customers": "node scripts/test-admin-customers.js"
+    "test:admin-customers": "node scripts/test-admin-customers.js",
+    "test:admin-bookings:unit": "node --test scripts/adminBookings.unit.test.js",
+    "test:admin-bookings": "node scripts/test-admin-bookings.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

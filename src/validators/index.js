@@ -12,7 +12,7 @@ const IMAGE_RE = /^(https?:\/\/|\/)[^\s]+$/i;
 const PHONE_RE = /^[0-9+()\-\s]{7,30}$/;
 
 const idParam = (name = 'id') => (req) =>
-  /^\d+$/.test(req.params[name]) && Number(req.params[name]) > 0 ? [] : [`Invalid ${name}`];
+  /^\d{1,10}$/.test(req.params[name]) && Number(req.params[name]) > 0 && Number(req.params[name]) <= 2147483647 ? [] : [`Invalid ${name}`]; // within a PostgreSQL INTEGER
 
 const register = (req) => {
   const b = body(req);
@@ -182,8 +182,9 @@ const reasonBody = (req) => {
 // Admin status change: { status, reason? }
 const adminStatusChange = (req) => {
   const e = reasonBody(req);
-  if (!['pending', 'confirmed', 'completed', 'cancelled', 'rejected'].includes(body(req).status)) {
-    e.push('status must be one of: pending, confirmed, completed, cancelled, rejected');
+  // 'pending' is not a target: nothing ever returns to pending (a booking starts there).
+  if (!['confirmed', 'completed', 'cancelled', 'rejected'].includes(body(req).status)) {
+    e.push('status must be one of: confirmed, completed, cancelled, rejected');
   }
   return e;
 };

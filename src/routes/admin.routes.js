@@ -7,6 +7,7 @@ const settingsController = require('../controllers/adminSettings.controller');
 const { passwordChangeLimiter, uploadLimiter } = require('../middleware/rateLimit');
 const { singleImage, verifyImage, handleUploadError } = require('../middleware/upload');
 const { passwordChange } = require('../validators/settings');
+const reservationRules = require('../validators/adminReservation');
 
 router.use(authenticate, authorize('admin'));
 
@@ -14,9 +15,13 @@ router.get('/dashboard', c.dashboard);
 router.use('/customers', require('./adminCustomer.routes')); // list, profile, booking history, suspend / activate / reactivate
 router.get('/partners', c.partners);
 router.get('/cars', c.cars);
-router.get('/reservations', c.reservations);
+router.get('/reservations', validate(reservationRules.list), c.reservations);
 router.get('/reservations/stats', c.reservationStats); // before /:id, which would read "stats" as an id
 router.get('/reservations/:id', validate(rules.idParam()), c.reservation);
+router.get('/reservations/:id/history', validate(rules.idParam()), c.reservationHistory);
+router.patch('/reservations/:id/approve', validate(rules.idParam()), validate(reservationRules.approve), c.approveReservation);
+router.patch('/reservations/:id/reject', validate(rules.idParam()), validate(reservationRules.reject), c.rejectReservation);
+router.patch('/reservations/:id/cancel', validate(rules.idParam()), validate(reservationRules.cancel), c.cancelReservation);
 router.patch('/reservations/:id/status', validate(rules.idParam()), validate(rules.adminStatusChange), c.setReservationStatus);
 
 router.use('/verifications', require('./adminVerification.routes'));

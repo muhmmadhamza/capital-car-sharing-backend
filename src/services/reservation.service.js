@@ -6,6 +6,8 @@ const R = require('../utils/bookingRules');
 const { nowWall } = require('../utils/clock');
 const availability = require('./availability.service');
 const verificationService = require('./verification.service');
+const bookingEvents = require('./bookingEvents');
+const { parseSearch, paymentSummary } = require('../utils/adminBooking');
 
 // Shared by every list and detail, so all three roles see the same fields (and stay in sync: one table, read live).
 const COLUMNS = `
@@ -31,7 +33,9 @@ const PARTNER_SELECT = `SELECT ${COLUMNS},
   ${FROM} JOIN users cu ON cu.id = r.customer_id`;
 const ADMIN_SELECT = `SELECT ${COLUMNS},
   cu.name AS customer_name, cu.email AS customer_email, cu.phone AS customer_phone, c.location AS car_location,
-  pu.name AS partner_name, pu.email AS partner_email, pu.phone AS partner_phone,
+  pu.name AS partner_name, pu.email AS partner_email, pu.phone AS partner_phone, p.status AS partner_status,
+  c.seats AS car_seats, c.transmission AS car_transmission, c.fuel_type AS car_fuel_type,
+  c.status AS car_status, c.approval_status AS car_approval_status,
   r.commission_percent, r.commission_amount
   ${FROM} JOIN users cu ON cu.id = r.customer_id JOIN users pu ON pu.id = p.user_id`;
 
@@ -86,9 +90,10 @@ async function getForCustomer(customerId, id) {
 }
 
 // Status change log of one booking, oldest first. Names are only shown to partners and admins; a customer sees the role.
-async function historyOf(reservationId, { names }) {
+async function historyOf(reservationId, { names, ids = false }) {
   const { rows } = await query(
     `SELECT h.id, h.from_status, h.to_status, h.changed_by_role, h.reason, h.created_at
+            ${ids ? ', h.changed_by' : ''}
             ${names ? ', u.name AS changed_by_name' : ''}
      FROM reservation_status_history h ${names ? 'LEFT JOIN users u ON u.id = h.changed_by' : ''}
      WHERE h.reservation_id = $1 ORDER BY h.id ASC`,
@@ -124,11 +129,19 @@ function listFilters(opts, scope) {
   }
   where.push(...typeFilters(opts, params));
   if (opts.search) {
-    const term = String(opts.search).trim().slice(0, 100);
+    // Admin search also matches the booking id, the partner and the pickup location. Customer and partner lists keep their
+    // original search (reference, customer, car).
+    const { term, id } = scope.admin ? parseSearch(opts.search) : { term: String(opts.search).trim().slice(0, 100), id: null };
     if (term) {
       params.push(`%${term.replace(/[\\%_]/g, '\\$&')}%`);
       const p = `$${params.length}`;
-      where.push(`(r.booking_reference ILIKE ${p} OR cu.name ILIKE ${p} OR cu.email ILIKE ${p} OR (c.make || ' ' || c.model) ILIKE ${p})`);
+      const parts = [`r.booking_reference ILIKE ${p}`, `cu.name ILIKE ${p}`, `cu.email ILIKE ${p}`, `(c.make || ' ' || c.model) ILIKE ${p}`];
+      if (scope.admin) parts.push(`p.company_name ILIKE ${p}`, `pu.name ILIKE ${p}`, `r.pickup_location ILIKE ${p}`);
+      if (id !== null) {
+        params.push(id);
+        parts.push(`r.id = $${params.length}`);
+      }
+      where.push(`(${parts.join(' OR ')})`);
     }
   }
   return { params, where: where.length ? where.join(' AND ') : 'TRUE' };
@@ -152,12 +165,40 @@ async function getForPartner(partnerId, id) {
   return rows[0];
 }
 
-const listForAdmin = (opts = {}) => listWith(ADMIN_SELECT, COUNT_FROM, opts, {});
+// The admin search can match the partner, so the admin count joins the partner too (the partner list does not need it).
+const ADMIN_COUNT_FROM = `${COUNT_FROM} JOIN partners p ON p.id = r.partner_id JOIN users pu ON pu.id = p.user_id`;
+const listForAdmin = (opts = {}) => listWith(ADMIN_SELECT, ADMIN_COUNT_FROM, opts, { admin: true });
+
+async function currencyOf() {
+  try {
+    const s = await settings.load();
+    return s && s.currency ? String(s.currency).trim() : null;
+  } catch (_err) {
+    return null; // the currency is a label only; never fail a booking read because of it
+  }
+}
+
+// Complete booking for the admin: customer, partner, car, dates, amounts, a display-only payment block and the full history.
 async function getForAdmin(id) {
   const { rows } = await query(`${ADMIN_SELECT} WHERE r.id = $1`, [id]);
   if (!rows[0]) throw notFound('Reservation not found');
-  rows[0].history = await historyOf(id, { names: true });
-  return rows[0];
+  const r = rows[0];
+  const [history, verification, currency] = await Promise.all([
+    historyOf(id, { names: true, ids: true }),
+    query('SELECT status FROM customer_verifications WHERE customer_id = $1', [r.customerId]),
+    currencyOf(),
+  ]);
+  r.history = history;
+  r.customerVerificationStatus = verification.rows[0] ? verification.rows[0].status : 'not_submitted';
+  r.payment = paymentSummary(r, currency);
+  return r;
+}
+
+// Status change log of one booking for the admin: who (id, name, role), from, to, why and when. 404 for an unknown booking.
+async function historyForAdmin(id) {
+  const { rows } = await query('SELECT 1 FROM reservations WHERE id = $1', [id]);
+  if (!rows[0]) throw notFound('Reservation not found');
+  return historyOf(id, { names: true, ids: true });
 }
 
 // Counts per status for a dashboard. `upcoming` = confirmed bookings that have not started yet.
@@ -329,7 +370,8 @@ async function create(user, input) {
     }
   });
 
-  notifications.bookingCreated(id); // after COMMIT; never blocks or fails the booking
+  bookingEvents.created({ reservationId: id, customerId: user.id });
+  try { notifications.bookingCreated(id); } catch (err) { console.error('Booking e-mail failed:', err && err.message); } // after COMMIT; never fails the booking
   return getForCustomer(user.id, id);
 }
 
@@ -348,6 +390,7 @@ async function create(user, input) {
 async function changeStatus(actor, id, to, reason) {
   const text = typeof reason === 'string' && reason.trim() ? reason.trim() : null;
   const rules = await settings.bookingRules();
+  let previous = null;
   await withTransaction(async (q) => {
     const scope = { customer: ['r.customer_id', actor.id], partner: ['r.partner_id', actor.partnerId] }[actor.role];
     if (actor.role !== 'admin' && !(scope && scope[1])) throw notFound('Reservation not found');
@@ -358,6 +401,7 @@ async function changeStatus(actor, id, to, reason) {
     );
     const current = rows[0];
     if (!current) throw notFound('Reservation not found');
+    previous = current.status;
 
     const verdict = R.checkTransition(
       { from: current.status, to, role: actor.role, pickupAt: R.wall(current.pickupDate, current.pickupTime), now: nowWall(), reason: text },
@@ -377,7 +421,9 @@ async function changeStatus(actor, id, to, reason) {
       [id, current.status, to, actor.id, actor.role, text]
     );
   });
-  notifications.bookingStatusChanged(id, to, actor.role); // after COMMIT; never blocks or fails the change
+  // The hook for a future notification module: one event per committed change (see services/bookingEvents.js).
+  bookingEvents.statusChanged({ reservationId: id, from: previous, to, actor, reason: text });
+  try { notifications.bookingStatusChanged(id, to, actor.role); } catch (err) { console.error('Status e-mail failed:', err && err.message); } // after COMMIT; never fails the change
   if (actor.role === 'customer') return detailForCustomer(actor.id, id);
   return actor.role === 'partner' ? getForPartner(actor.partnerId, id) : getForAdmin(id);
 }
@@ -386,6 +432,6 @@ const cancelForCustomer = (customer, id, reason) => changeStatus({ id: customer.
 
 module.exports = {
   nowWall, listForCustomer, getForCustomer, detailForCustomer, quote, create,
-  listForPartner, getForPartner, statsForPartner, advanceStats, statsForAdmin, listForAdmin, getForAdmin,
+  listForPartner, getForPartner, statsForPartner, advanceStats, statsForAdmin, listForAdmin, getForAdmin, historyForAdmin,
   changeStatus, cancelForCustomer, historyOf,
 };

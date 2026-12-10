@@ -8,6 +8,7 @@ const availability = require('./availability.service');
 const verificationService = require('./verification.service');
 const bookingEvents = require('./bookingEvents');
 const { parseSearch, paymentSummary } = require('../utils/adminBooking');
+const payments = require('./payment.service');
 
 // Shared by every list and detail, so all three roles see the same fields (and stay in sync: one table, read live).
 const COLUMNS = `
@@ -36,7 +37,7 @@ const ADMIN_SELECT = `SELECT ${COLUMNS},
   pu.name AS partner_name, pu.email AS partner_email, pu.phone AS partner_phone, p.status AS partner_status,
   c.seats AS car_seats, c.transmission AS car_transmission, c.fuel_type AS car_fuel_type,
   c.status AS car_status, c.approval_status AS car_approval_status,
-  r.commission_percent, r.commission_amount
+  r.commission_percent, r.commission_amount, to_jsonb(r)->>'currency' AS currency
   ${FROM} JOIN users cu ON cu.id = r.customer_id JOIN users pu ON pu.id = p.user_id`;
 
 const paging = ({ page, limit }) => {
@@ -190,7 +191,7 @@ async function getForAdmin(id) {
   ]);
   r.history = history;
   r.customerVerificationStatus = verification.rows[0] ? verification.rows[0].status : 'not_submitted';
-  r.payment = paymentSummary(r, currency);
+  r.payment = paymentSummary(r, currency, await payments.recordsForReservation(id));
   return r;
 }
 

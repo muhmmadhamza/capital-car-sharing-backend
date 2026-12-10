@@ -13,7 +13,15 @@ Back up the database and run `npm run migrate` before deploying new code (see SE
 
 ## Migrations (src/database/migrations)
 001_init, 002_password_reset_tokens, 003_customer_verification, 004_reservation_booking,
-005_booking_status_workflow, 006_advance_reservations, 007_availability_block_reason, 008_platform_settings, 009_customer_status_history
+005_booking_status_workflow, 006_advance_reservations, 007_availability_block_reason, 008_platform_settings, 009_customer_status_history,
+010_payments, 011_refunds_earnings
+
+## Payments, refunds and partner earnings (PayPal)
+Online payments (deposit / full / balance), admin refunds, the platform commission and the partners' earnings ledger are
+implemented with PayPal's multiparty platform. Payments stay OFF until the PayPal variables in `.env.example` are set.
+Setup, sandbox and webhook configuration, Apple Pay requirements, API list and known issues: see **PAYMENTS.md**.
+Quick start: set the `PAYPAL_*` variables, `npm run migrate`, add the webhook (PAYMENTS.md section 5), connect a partner
+(section 4), then `npm run paypal:sandbox-check -- <SELLER_MERCHANT_ID>`.
 
 ## Admin approval: what exists and what does not
 - Cars: new cars are `pending`; admin can approve, reject or suspend. Only approved, active cars of active partners are public or bookable.
@@ -26,6 +34,7 @@ Back up the database and run `npm run migrate` before deploying new code (see SE
 ## Tests
 Unit: `npm run test:availability:unit`, `test:reservations:unit`, `test:advance:unit`, `test:settings:unit`,
 `test:verification:unit`, `test:admin-customers:unit`, `test:availability:service`, and `node --test scripts/storage.unit.test.js`.
+Payments: `npm run test:payments:unit`, `npm run test:payments` (database; PayPal simulated), `npm run paypal:sandbox-check` (real PayPal sandbox, needs credentials).
 Admin customers (needs the database, not the API): `npm run test:admin-customers`.
 Integration scripts need a test database; some also need the API running. Never point them at production.
 

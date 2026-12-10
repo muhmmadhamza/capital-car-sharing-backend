@@ -18,16 +18,20 @@ function parseSearch(raw) {
 }
 
 /**
- * Display-only payment block for one booking. There is no payments table yet (online payments are a separate module),
- * so this only repeats the amounts stored on the reservation and says plainly that no payment is connected.
- * `records` is where a future payments module will put its transactions.
+ * Payment block for one booking: the amounts stored on the reservation plus its payment records, if any.
+ * Without records it says plainly that no online payment has been made.
  */
-function paymentSummary(r, currency = null) {
+function paymentSummary(r, currency = null, records = []) {
+  const paidCents = records.filter((p) => p.status === 'successful').reduce((sum, p) => sum + Math.round(p.amount * 100), 0);
+  const totalCents = Math.round((r.totalPrice || 0) * 100);
+  let status = 'not_connected';
+  if (records.length) status = paidCents <= 0 ? 'unpaid' : paidCents >= totalCents ? 'paid' : 'partially_paid';
+  const successful = records.filter((p) => p.status === 'successful');
   return {
-    status: 'not_connected',
-    method: null,
-    currency: currency || null,
-    message: 'Online payments are not connected yet. These are the amounts recorded when the booking was made.',
+    status,
+    method: successful.length ? successful[successful.length - 1].method : null,
+    currency: (r.currency && String(r.currency).trim()) || currency || null,
+    message: records.length ? null : 'No online payment has been recorded. These are the amounts recorded when the booking was made.',
     amounts: {
       dailyPrice: r.dailyPrice ?? null,
       rentalDays: r.rentalDays ?? null,
@@ -38,7 +42,7 @@ function paymentSummary(r, currency = null) {
       commissionPercent: r.commissionPercent ?? null,
       commissionAmount: r.commissionAmount ?? null,
     },
-    records: [],
+    records,
   };
 }
 

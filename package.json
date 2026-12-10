@@ -28,9 +28,13 @@
     "test:admin-customers:unit": "node --test scripts/adminCustomers.unit.test.js",
     "test:admin-customers": "node scripts/test-admin-customers.js",
     "test:admin-bookings:unit": "node --test scripts/adminBookings.unit.test.js",
-    "test:admin-bookings": "node scripts/test-admin-bookings.js"
+    "test:admin-bookings": "node scripts/test-admin-bookings.js",
+    "test:payments:unit": "node --test scripts/payments.unit.test.js",
+    "test:payments": "node scripts/test-payments.js",
+    "paypal:sandbox-check": "node scripts/paypal-sandbox-check.js"
   },
   "dependencies": {
+    "@paypal/paypal-server-sdk": "^2.5.0",
     "bcrypt": "^6.0.0",
     "bcryptjs": "^2.4.3",
     "cloudinary": "^2.11.0",
@@ -46,6 +50,7 @@
     "pg": "^8.12.0"
   },
   "devDependencies": {
+    "nock": "^14.0.17",
     "nodemon": "^3.1.4"
   }
 }

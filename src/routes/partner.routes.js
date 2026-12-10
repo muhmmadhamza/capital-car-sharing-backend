@@ -33,6 +33,15 @@ router.put(
   c.setCarAvailability
 );
 
+// Earnings: the partner's own ledger only (partner id comes from the session). Read-only; nothing here pays anyone.
+const payments = require('../controllers/payment.controller');
+const paymentRules = require('../validators/payment');
+router.use('/me/earnings', requirePartner);
+router.get('/me/earnings', payments.partnerEarningsSummary);
+router.get('/me/earnings/history', validate(paymentRules.earningsList), payments.partnerEarningsHistory);
+router.get('/me/earnings/bookings', validate(paymentRules.earningsList), payments.partnerEarningsBookings);
+router.get('/me/earnings/bookings/:id', validate(rules.idParam()), payments.partnerEarningsBooking);
+
 // Bookings of this partner's cars. Ownership is enforced inside the service (partner_id comes from the session).
 router.use('/me/reservations', requirePartner);
 router.get('/me/reservations', c.listReservations);

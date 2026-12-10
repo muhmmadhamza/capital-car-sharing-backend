@@ -48,7 +48,13 @@ const bookingLimiter = make(
 // Changing the admin password asks for the current one, so it must not be guessable by a stolen session: per admin.
 const passwordChangeLimiter = make(15 * 60 * 1000, 10, 'Too many password change attempts, please try again later', perUser);
 
+// Payment actions, per customer. Webhooks are limited per IP, generously, so PayPal's retries get through.
+const paymentLimiter = make(15 * 60 * 1000, parseInt(process.env.PAYMENT_RATE_LIMIT_MAX || '60', 10), 'Too many payment requests, please try again in a few minutes', perUser);
+const webhookLimiter = make(15 * 60 * 1000, 1000, 'Too many requests');
+
 module.exports = {
+  paymentLimiter,
+  webhookLimiter,
   passwordChangeLimiter,
   apiLimiter,
   bookingLimiter,

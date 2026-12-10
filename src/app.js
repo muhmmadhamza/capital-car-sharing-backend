@@ -48,6 +48,9 @@ if (config.upload.driver === 'local') {
   );
 }
 
+// PayPal webhooks need the raw body, so they are handled before the JSON parser.
+app.use('/api/webhooks', require('./routes/webhook.routes'));
+
 app.use(express.json({ limit: '100kb' }));
 app.use(cookieParser());
 

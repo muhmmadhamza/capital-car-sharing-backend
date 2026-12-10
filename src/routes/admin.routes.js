@@ -8,6 +8,9 @@ const { passwordChangeLimiter, uploadLimiter } = require('../middleware/rateLimi
 const { singleImage, verifyImage, handleUploadError } = require('../middleware/upload');
 const { passwordChange } = require('../validators/settings');
 const reservationRules = require('../validators/adminReservation');
+const payments = require('../controllers/payment.controller');
+const paymentRules = require('../validators/payment');
+const { paymentLimiter } = require('../middleware/rateLimit');
 
 router.use(authenticate, authorize('admin'));
 
@@ -25,6 +28,20 @@ router.patch('/reservations/:id/cancel', validate(rules.idParam()), validate(res
 router.patch('/reservations/:id/status', validate(rules.idParam()), validate(rules.adminStatusChange), c.setReservationStatus);
 
 router.use('/verifications', require('./adminVerification.routes'));
+
+// Payments (read-only here) and the partners' PayPal seller accounts.
+router.get('/payments', validate(paymentRules.list), payments.adminList);
+router.get('/payments/:id', validate(rules.idParam()), payments.adminDetail);
+// Refunds (admin only). The amount is checked against what was captured; the result is confirmed with PayPal.
+router.post('/payments/:id/refunds', paymentLimiter, validate(rules.idParam()), validate(paymentRules.refund), payments.refundCreate);
+router.get('/refunds', validate(paymentRules.refundList), payments.refundList);
+router.get('/refunds/:id', validate(rules.idParam()), payments.refundDetail);
+router.post('/refunds/:id/verify', paymentLimiter, validate(rules.idParam()), payments.refundVerify);
+// Platform commission and partner earnings: all partners, or ?partnerId=N for one partner's ledger.
+router.get('/earnings', validate(paymentRules.earningsList), payments.adminEarnings);
+router.get('/partners/:id/paypal', validate(rules.idParam()), payments.sellerGet);
+router.post('/partners/:id/paypal/onboarding-link', validate(rules.idParam()), payments.sellerLink);
+router.post('/partners/:id/paypal/verify', validate(rules.idParam()), validate(paymentRules.merchant), payments.sellerVerify);
 
 // Settings. Everything here is admin-only (router.use above). Field validation lives in validators/settings.js.
 router.get('/settings', settingsController.get);

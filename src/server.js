@@ -6,6 +6,7 @@ const storage = require('./services/storage');
 const privateStore = require('./services/storage/privateStore');
 const settings = require('./services/settings.service');
 const email = require('./services/email.service');
+const payments = require('./config/payments');
 
 const inside = (child, parent) => child === parent || child.startsWith(parent + path.sep);
 
@@ -53,6 +54,12 @@ async function start() {
     console.error('!! Could not load platform settings:', err.message);
   }
   if (!email.isConfigured()) console.warn('Email is not configured (SMTP_HOST is empty): no emails will be sent, whatever the notification settings say.');
+
+  if (!payments.enabled) console.warn(`Online payments are OFF: ${payments.problems.join('; ')}`);
+  else {
+    console.log(`Online payments ON (PayPal ${payments.environment}).`);
+    if (!payments.webhookId) console.warn('PAYPAL_WEBHOOK_ID is not set: PayPal webhooks will be refused.');
+  }
 
   // config.port comes from the PORT variable the hosting platform provides (5000 only for local development).
   const server = app.listen(config.port, () => {
